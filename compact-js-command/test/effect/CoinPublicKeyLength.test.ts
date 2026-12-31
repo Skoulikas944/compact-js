@@ -13,6 +13,7 @@
  * limitations under the License.
  */
 
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { Command, HelpDoc, ValidationError } from '@effect/cli';
@@ -29,6 +30,11 @@ import { testLayer } from './testLayer.js';
 
 const CONTRACT_DIR = resolve(import.meta.dirname, '../contract/counter');
 const COUNTER_CONFIG_FILEPATH = useConfigFixture(resolve(CONTRACT_DIR, 'contract.config.ts'), 'coin-key-length');
+const SHORT_KEY_CONFIG_FILEPATH = useConfigFixture(resolve(CONTRACT_DIR, 'contract.config.ts'), 'short-coin-key');
+writeFileSync(
+  SHORT_KEY_CONFIG_FILEPATH,
+  readFileSync(SHORT_KEY_CONFIG_FILEPATH, 'utf8').replace(/coinPublic: '[0-9a-f]+'/, "coinPublic: 'abcd'")
+);
 const COUNTER_STATE_FILEPATH = resolve(CONTRACT_DIR, 'state.bin');
 const COUNTER_PS_FILEPATH = resolve(CONTRACT_DIR, 'coin_key_length_ps.json');
 const COUNTER_ADDRESS = '0a2d0e34db258f640dc2ec410fb0e4eea9cd6f9661ba6a86f0c35a708e1b811a';
@@ -36,12 +42,14 @@ const COUNTER_ADDRESS = '0a2d0e34db258f640dc2ec410fb0e4eea9cd6f9661ba6a86f0c35a7
 // The option is checked before the configuration is read, so reaching this path means the key was accepted.
 const MISSING_CONFIG_FILEPATH = resolve(CONTRACT_DIR, 'no-such-contract.config.ts');
 
-const deployWithFlag = (coinPublic: string) =>
+const deploy = (configFilePath: string, ...options: string[]) =>
   Command.run(deployCommand, { name: 'deploy', version: '0.0.0' })([
     'node', 'deploy.ts',
-    '-c', MISSING_CONFIG_FILEPATH,
-    '--coin-public', coinPublic
+    '-c', configFilePath,
+    ...options
   ]);
+
+const deployWithFlag = (coinPublic: string) => deploy(MISSING_CONFIG_FILEPATH, '--coin-public', coinPublic);
 
 describe('coin public key length', () => {
   afterEach(() => {
@@ -66,6 +74,34 @@ describe('coin public key length', () => {
 
       expect((yield* MockConsole.getLines({ stripAnsi: true })).join('\n')).toContain('Error loading configuration');
     }).pipe(Effect.provide(testLayer))
+  );
+
+  it.effect(
+    'names the key when KEYS_COIN_PUBLIC is the wrong length for a deploy',
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv('KEYS_COIN_PUBLIC', 'abcd');
+
+        yield* deploy(COUNTER_CONFIG_FILEPATH);
+
+        expect((yield* MockConsole.getLines({ stripAnsi: true })).join('\n')).toContain(
+          'The coin public key must be 32 bytes long, but has 2'
+        );
+      }).pipe(Effect.provide(testLayer)),
+    30_000
+  );
+
+  it.effect(
+    'names the key when keys.coinPublic is the wrong length in the configuration file',
+    () =>
+      Effect.gen(function* () {
+        yield* deploy(SHORT_KEY_CONFIG_FILEPATH);
+
+        expect((yield* MockConsole.getLines({ stripAnsi: true })).join('\n')).toContain(
+          'The coin public key must be 32 bytes long, but has 2'
+        );
+      }).pipe(Effect.provide(testLayer)),
+    30_000
   );
 
   it.effect(
