@@ -60,14 +60,27 @@ export { type GasCost } from './runtime/execution.js';
 
 const COIN_PUBLIC_KEY_BYTE_LENGTH = 32;
 
-/** Checks the length here because the runtimes reject a wrong one without saying which value was at fault. */
+/** `compact-js-command` recognises this error by its name, to say which setting the key came from. */
+class InvalidCoinPublicKeyError extends Error {
+  override readonly name = 'InvalidCoinPublicKeyError';
+}
+
+/** Checks the key here because the runtimes reject a bad one without saying which value was at fault. */
 const asCoinPublicKeyHex = (coinPublicKey: CoinPublicKey.CoinPublicKey): CoinPublicKey.CoinPublicKey.Hex => {
-  const hex = CoinPublicKey.asHex(coinPublicKey);
-  const byteLength = hex.length / 2;
-  if (byteLength !== COIN_PUBLIC_KEY_BYTE_LENGTH) {
-    throw new Error(`The coin public key must be ${COIN_PUBLIC_KEY_BYTE_LENGTH} bytes long, but has ${byteLength}`);
+  if (!CoinPublicKey.Hex.is(coinPublicKey)) {
+    throw new InvalidCoinPublicKeyError(
+      coinPublicKey.toLowerCase().startsWith('mn_shield-cpk')
+        ? 'A Bech32m coin public key is not supported yet, use its hex form'
+        : `The coin public key must be ${COIN_PUBLIC_KEY_BYTE_LENGTH * 2} hex digits, without a 0x prefix`
+    );
   }
-  return hex;
+  const byteLength = coinPublicKey.length / 2;
+  if (byteLength !== COIN_PUBLIC_KEY_BYTE_LENGTH) {
+    throw new InvalidCoinPublicKeyError(
+      `The coin public key must be ${COIN_PUBLIC_KEY_BYTE_LENGTH} bytes long, but has ${byteLength}`
+    );
+  }
+  return coinPublicKey;
 };
 
 /**
