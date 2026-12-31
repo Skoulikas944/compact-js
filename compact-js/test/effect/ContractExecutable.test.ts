@@ -311,6 +311,36 @@ describe('ContractExecutable', () => {
       })
     );
 
+    it.effect.each(['', 'a'.repeat(63), `0x${'ab'.repeat(32)}`, 'not-a-key'])(
+      "asks for hex digits when the CoinPublicKey is '%s'",
+      (coinPublicKey) =>
+        Effect.gen(function* () {
+          const contract = counterContract.pipe(
+            ContractExecutable.provide(testLayer(new Map([['KEYS_COIN_PUBLIC', coinPublicKey]])))
+          );
+          const error = yield* contract.initialize({ count: 0 }).pipe(Effect.flip);
+
+          expect((error as ContractConfigurationError.ContractConfigurationError).cause).toMatchObject({
+            message: 'The coin public key must be 64 hex digits, without a 0x prefix'
+          });
+        })
+    );
+
+    it.effect('says that a Bech32m CoinPublicKey is not supported', () =>
+      Effect.gen(function* () {
+        const contract = counterContract.pipe(
+          ContractExecutable.provide(
+            testLayer(new Map([['KEYS_COIN_PUBLIC', `mn_shield-cpk_undeployed1${'q'.repeat(58)}`]]))
+          )
+        );
+        const error = yield* contract.initialize({ count: 0 }).pipe(Effect.flip);
+
+        expect((error as ContractConfigurationError.ContractConfigurationError).cause).toMatchObject({
+          message: 'A Bech32m coin public key is not supported yet, use its hex form'
+        });
+      })
+    );
+
     it.scoped('blames the ZK assets, not the contract state, when they hold no verifier key for a circuit', () =>
       Effect.gen(function* () {
         // A manifest that marks the circuit proof-free and no key file: the configuration then
